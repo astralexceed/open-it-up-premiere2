@@ -115,7 +115,7 @@ These are the default keys.
 | Back to the launcher (turns the machine off) | `Esc` |
 | Close the game | `Cmd+Q` on macOS, `Alt+F4` on Windows |
 
-On some Macs the `F` keys need `Fn`. Game keys do not work in the launcher. Outside the service menu, SERVICE also counts as a coin (counted apart in BOOKKEEPING). The machine has a second coin slot, COIN2; the port has no key for it. CLEAR empties the coins, and during a song it leaves the song.
+On some Macs the `F` keys need `Fn`. Game keys do not work in the launcher. Outside the service menu, SERVICE also counts as a coin (counted apart in BOOKKEEPING). The machine has a second coin slot, COIN2; the port has no key for it. CLEAR empties the coins.
 
 To change them, open **Additional settings > Map controls** in the launcher. Click a panel, coin or service button, press the key you want, and press **Save** when you are done. A key cannot be used for two things. **Reset** restores the defaults, and `Esc` cancels. `Esc` cannot be assigned.
 
@@ -169,18 +169,22 @@ Division charts are made of sections. Each section has up to ten parts, and each
 
 ## Codes
 
-Step them on the pad in the mode or song carousel (UL = up-left, UR = up-right, DL = down-left, DR = down-right). Each one turns its modifier on or off.
+Enter them by stepping on the panels on either carousel (modes or songs). The keys shown are the defaults. Each player has their own, and only a player who has joined can enter them. Entering a code again turns it off. The program remembers each player's last six panels and looks for codes of three, five and six panels.
 
-| Code | Modifier |
-|---|---|
-| UL UL UL | Speed: x2, x3, x4, then back to x1 (and Random speed off) |
-| UR UR UL UR UL | Vanish: the arrows fade before the receptors |
-| UL UL UR UL DL | Mirror |
-| UL UL UR UL UR | Random arrows (not in Division) |
-| UL UR UL DR DL | The arrows unseen |
-| UR UR UL UR DR | Random speed: a new speed (x1 to x4) every 48 rows |
-| UR UR UR | In the song list: Normal, Hard and Crazy in turn |
-| UL UR UL UR UL UR | Everything off |
+The panels also play on those screens: the lower corners turn the carousel and the center marks the card in the middle. Stepping on the center twice in a row without turning the carousel in between chooses it.
+
+| Code | Sequence | P1 keys | P2 keys | Effect |
+|---|---|---|---|---|
+| Speed | ↖ ↖ ↖ | `Q Q Q` | `U U U` | x2 → x3 → x4 → x1, and Random speed off. |
+| Random speed | ↗ ↗ ↖ ↗ ↘ | `E E Q E C` | `O O U O .` | A new speed (x1 to x4) every 48 rows. Turns the fixed speed off. |
+| Vanish | ↗ ↗ ↖ ↗ ↖ | `E E Q E Q` | `O O U O U` | The arrows fade out before reaching the receptors. |
+| Mirror | ↖ ↖ ↗ ↖ ↙ | `Q Q E Q Z` | `U U O U M` | Mirrors the arrows. |
+| Random | ↖ ↖ ↗ ↖ ↗ | `Q Q E Q E` | `U U O U O` | Each row's arrows fall on random panels. Not in Division. |
+| No arrows | ↖ ↗ ↖ ↘ ↙ | `Q E Q C Z` | `U O U . M` | The arrows are not drawn, but they still count. |
+| Difficulty | ↗ ↗ ↗ | `E E E` | `O O O` | Song list only, in Normal, Hard or Crazy: Normal → Hard → Crazy → Normal, with that difficulty's list. |
+| Clear all | ↖ ↗ ↖ ↗ ↖ ↗ | `Q E Q E Q E` | `U O U O U O` | Removes all of that player's codes. |
+
+- Every panel stepped on the carousels plays a sound, even on the pad of a player who has not joined; a code that changes something plays another.
 
 ## Work in progress
 

@@ -7,9 +7,10 @@ BLUE = (41, 93, 210)
 BLACK = (0, 0, 0)
 RED = (228, 32, 40)
 YELLOW = (255, 214, 0)
-OUT = 24          # Width of the yellow outline, in units of the 1000 x 1000 icon.
-TOP = 260         # Letters of 230 x 480 with strokes of 70, 85 apart.
-def at(x0, pts): return [(x0 + x, TOP + y) for x, y in pts]
+SIZE = 0.85       # The letters (and their outline) at 85% about the icon's centre.
+OUT = 24 * SIZE   # Width of the yellow outline, in units of the 1000 x 1000 icon.
+TOP = 260         # Letters of 230 x 480 with strokes of 70, 85 apart (before SIZE).
+def at(x0, pts): return [(500 + (x0 + x - 500) * SIZE, 500 + (TOP + y - 500) * SIZE) for x, y in pts]
 # Each letter: its outer contour and its holes.
 LETTERS = [
     (at(70, [(0,0),(230,0),(230,240),(70,240),(70,480),(0,480)]),
@@ -20,9 +21,9 @@ LETTERS = [
      []),
 ]
 def hexc(c): return '#%02x%02x%02x' % c
-def path(poly): return 'M' + ' L'.join('%d,%d' % p for p in poly) + ' Z'
+def path(poly): return 'M' + ' L'.join('%g,%g' % (round(x, 2), round(y, 2)) for x, y in poly) + ' Z'
 def svg():
-    letters = ''.join('<path d="%s" fill="%s" fill-rule="evenodd" stroke="%s" stroke-width="%d" stroke-linejoin="miter" paint-order="stroke"/>'
+    letters = ''.join('<path d="%s" fill="%s" fill-rule="evenodd" stroke="%s" stroke-width="%g" stroke-linejoin="miter" paint-order="stroke"/>'
                       % (' '.join(path(p) for p in [outer] + holes), hexc(RED), hexc(YELLOW), 2 * OUT) for outer, holes in LETTERS)
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">'
             '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'

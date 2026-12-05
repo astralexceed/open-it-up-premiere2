@@ -314,16 +314,19 @@ void Machine::select_codes() {
         const std::uint32_t old = m;
         m &= 0xfffffdf1u;
         if ((old & 8) == 0) m ^= (old & 4) != 0 ? 8u : (old & 2) != 0 ? 4u : 2u;
-      } else if (state_ == 17 && mode_ <= kCrazy) {
-        // In the list: NORMAL, HARD and CRAZY in turn, with their lists.
-        mode_ = mode_ == kNormal ? kHard : mode_ == kHard ? kCrazy : kNormal;
-        list_ = mode_ == kNormal ? kListNormal : mode_ == kHard ? kListHard : kListCrazy;
-        players_ = (players_ & 0xfffff80fu) | (mode_ == kNormal ? play::kNormal : mode_ == kHard ? play::kHard : play::kCrazy);
-        preview_on_ = false;
-        host_.stop_track();
-        build_list();
-        select_place_ = 0;
-        select_t_ = 0;
+      } else if (state_ == 17) {
+        // In the list: NORMAL, HARD and CRAZY in turn, with their lists. The other modes
+        // stay, but the code still sounds 2/1.
+        if (mode_ <= kCrazy) {
+          mode_ = mode_ == kNormal ? kHard : mode_ == kHard ? kCrazy : kNormal;
+          list_ = mode_ == kNormal ? kListNormal : mode_ == kHard ? kListHard : kListCrazy;
+          players_ = (players_ & 0xfffff80fu) | (mode_ == kNormal ? play::kNormal : mode_ == kHard ? play::kHard : play::kCrazy);
+          preview_on_ = false;
+          host_.stop_track();
+          build_list();
+          select_place_ = 0;
+          select_t_ = 0;
+        }
         host_.play_sound(2, 1, false);
       }
       clear();

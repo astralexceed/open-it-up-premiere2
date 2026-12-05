@@ -6,8 +6,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <map>
+#include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -243,7 +244,10 @@ class Machine {
   void judge(int player, std::uint32_t pressed);
   void choose_part(PlayerState& p);
   void score(PlayerState& p);
-  void auto_play(int player);
+  std::uint32_t auto_bits(int player) const;
+  std::uint32_t auto_letter_bits(int base);
+  void judge_double(std::uint32_t pressed);
+  void press(int cell);
   void draw_field(Gl2D& gl, int player);
   void draw_receptors(Gl2D& gl, int player, bool additive = false);
   void draw_frame(Gl2D& gl, int player);
@@ -361,12 +365,18 @@ class Machine {
   int gain_min_ = 0, gain_max_ = 0, gain_loss_ = 0;
   int flash_[10] = {};
   int press_[10] = {};
+  std::uint32_t press_new_ = 0;  // Columns pressed this frame (their flashes restart after it)
   int game_t_ = 0;                     // ticks of the song
   int game_frames_ = 0;
   bool music_on_ = false;
   bool ended_ = false;
   int end_t_ = 0;
   bool auto_play_ = false;
+  // AUTO PLAY in DIVISION (a port option): the letters it steps in each player's section
+  // (bit 0 G, bit 1 W), drawn at random when the section starts.
+  int auto_letters_[2] = {0, 0};
+  int auto_section_[2] = {-1, -1};
+  std::mt19937 auto_random_{std::random_device{}()};
   bool steady_hud_ = false;
   bool timed_ = false;
   double now_ms_ = 0, song_ms_ = 0, input_ms_ = 0;

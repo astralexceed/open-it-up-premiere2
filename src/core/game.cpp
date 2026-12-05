@@ -164,6 +164,7 @@ bool Machine::run(int song, std::uint32_t bits, bool demo, int kind_override) {
       }
     }
   }
+  auto_section_[0] = auto_section_[1] = -1;
   for (int k = 0; k < 2; ++k) {
     PlayerState& p = p_[k];
     p = PlayerState{};
@@ -189,6 +190,7 @@ bool Machine::run(int song, std::uint32_t bits, bool demo, int kind_override) {
     for (const int c : {0, 1, 8, 9}) flash_[c] = press_[c] = 24;
   }
   for (int& c : press_) c = 16;
+  press_new_ = 0;
   load_bga(screen_, name);
   game_t_ = -1200;  // the title for 1,200 ticks, then the music from 0
   game_frames_ = 0;
@@ -221,8 +223,25 @@ void Machine::choose_part(PlayerState& p) {
   }
 }
 
+namespace {
+int judge_window(const int (&window)[4][2], int d) {
+  for (int w = 0; w < 4; ++w) {
+    if (d > window[w][0] && d < window[w][1]) return w + 1;  // Bounds excluded
+  }
+  return 0;
+}
+}  // namespace
+
+void Machine::press(int cell) {
+  // HALFDOUBLE's unused columns (P1's DL and UL, P2's UR and DR) never flash.
+  const bool unused = (players_ & play::kHalfDouble) != 0 && (cell <= 1 || cell >= 8);
+  // The press restarts the column's flash at the end of the frame (the program clears the
+  // counters after drawing them), so the flash shows from the next frame.
+  if (!unused) press_new_ |= 1u << cell;
+}
+
 void Machine::judge(int base, std::uint32_t pressed) {
-  // The judge, for the columns from base.
+  // The judge of a single player, for the columns from base.
   const int h = base / 5;
   PlayerState& p = p_[column_player(base)];
   p.judge = 0;
@@ -230,51 +249,51 @@ void Machine::judge(int base, std::uint32_t pressed) {
   if (part == nullptr) return;
   const int count = part->count();
   const int top = top_[h];
-  const auto window = [&](int d) {
-    for (int w = 0; w < 4; ++w) {
-      if (d > window_[w][0] && d < window_[w][1]) return w + 1;  // Bounds excluded
-    }
-    return 0;
-  };
   for (int b = 0; b < 5; ++b) {
     if ((pressed & kButtons[b]) == 0) continue;
     const int cell = base + kButtonCell[b];
-    // HALFDOUBLE's unused columns (P1's DL and UL, P2's UR and DR) never flash.
-    const bool unused = (players_ & play::kHalfDouble) != 0 && (cell <= 1 || cell >= 8);
-    if (!unused) press_[cell] = 0;
+    press(cell);
+    // The first row of the next 20 with an arrow not judged in the column inside a window.
     for (int i = 0; i < 20; ++i) {
       const int r = top + i;
       if (r >= count) break;
       std::uint8_t& c = part->rows[static_cast<std::size_t>(r)][static_cast<std::size_t>(cell)];
       if (c == 0 || c >= 128) continue;
-      const int j = window(row_d_[h][i]);
+      const int j = judge_window(window_, row_d_[h][i]);
       if (j == 0) continue;
       if (c == 2 || c == 3) {
+        // DIVISION's special arrows: counted, the column's star restarted, and the part of
+        // the next section chosen again from part 0.
         if (c == 2) ++p.special2;
         if (c == 3) ++p.special3;
         p.flag = 0;
+        flash_[cell] = 0;
+        p.next_part = 0;
         choose_part(p);
         c = 0;
       } else {
         c = static_cast<std::uint8_t>(c + 128);
       }
-      // The row is complete when its cells are 0, judged, 2, 3 or 4: the player's five in
-      // single, all ten in DOUBLE and HALFDOUBLE (the judge's first half, which then
-      // clears the whole row).
+      // The row is complete when the player's five cells are 0, judged, 2, 3 or 4.
       std::uint8_t* row = part->rows[static_cast<std::size_t>(r)].data();
-      const int from = doubles() ? 0 : base, width = doubles() ? 10 : 5;
       bool complete = true;
-      for (int k = from; k < from + width; ++k) {
+      for (int k = base; k < base + 5; ++k) {
         const std::uint8_t v = row[k];
         if (!(v == 0 || v > 128 || v == 2 || v == 3 || v == 4)) complete = false;
       }
       if (complete) {
-        p.judge = std::max(j, p.pending);
-        p.pending = 0;
-        if (j == 1 || j == 2) {
-          for (int k = from; k < from + width; ++k) {
-            if (doubles() ? row[k] != 0x80 : row[k] == 129) flash_[k] = 0;
-            if (doubles() || row[k] == 129) row[k] = 0;
+        // The judge, or the pending one if it is worse (which is then spent).
+        p.judge = j;
+        if (p.pending > j) {
+          p.judge = p.pending;
+          p.pending = 0;
+        }
+        if (p.judge == 1 || p.judge == 2) {
+          for (int k = base; k < base + 5; ++k) {
+            // Every judged cell of the row (over 128) restarts its star; the arrows
+            // judged (129) go away.
+            if (row[k] > 0x80) flash_[k] = 0;
+            if (row[k] == 129) row[k] = 0;
           }
         }
       } else {
@@ -292,8 +311,7 @@ void Machine::judge(int base, std::uint32_t pressed) {
     std::uint8_t* row = part->rows[static_cast<std::size_t>(r)].data();
     bool open = false;
     for (int k = 0; k < 5; ++k) {
-      const std::uint8_t v = row[base + k];
-      if (doubles() ? (v != 0 && v < 128) : v == 1) open = true;
+      if (row[base + k] == 1) open = true;
     }
     if (!open) continue;
     for (int k = 0; k < 5; ++k) {
@@ -303,14 +321,81 @@ void Machine::judge(int base, std::uint32_t pressed) {
     p.pending = 0;
     break;
   }
-  if (p.seen2 != p.special2) p.judge = 6;
-  if (p.seen3 != p.special3) p.judge = 7;
-  p.seen2 = p.special2;
-  p.seen3 = p.special3;
+  score(p);
+}
+
+void Machine::judge_double(std::uint32_t pressed) {
+  // The judge of DOUBLE and HALFDOUBLE, once for the player who plays: the left half's
+  // panels (P1's pad), then the right half's (P2's). A panel marks its column's arrow (any
+  // cell not 0 and not judged) in the first row of the next 20 inside a window, trying
+  // PERFECT, GREAT, GOOD and BAD in turn; when that leaves the row's ten cells 0 or judged,
+  // the row is judged (PERFECT and GREAT restart the stars of its judged cells and clear
+  // it), else the panel goes on to the next row. There is no pending judge: a later panel's
+  // judge replaces the earlier one.
+  PlayerState& p = p_[column_player(0)];
+  p.judge = 0;
+  StxPart* part = chart_.part(p.section_index, p.part);
+  if (part == nullptr) return;
+  const int count = part->count();
+  const int top = top_[0];
+  for (int h = 0; h < 2; ++h) {
+    const std::uint32_t pad = pressed >> (h * input::kPlayer2Shift);
+    for (int b = 0; b < 5; ++b) {
+      if ((pad & kButtons[b]) == 0) continue;
+      const int cell = h * 5 + kButtonCell[b];
+      press(cell);
+      for (int i = 0; i < 20; ++i) {
+        const int r = top + i;
+        if (r >= count) break;
+        const int j = judge_window(window_, row_d_[0][i]);
+        if (j == 0) continue;
+        std::uint8_t* row = part->rows[static_cast<std::size_t>(r)].data();
+        std::uint8_t& c = row[cell];
+        if (c == 0 || c >= 128) continue;
+        c = static_cast<std::uint8_t>(c + 128);
+        bool complete = true;
+        for (int k = 0; k < 10; ++k) {
+          if (!(row[k] == 0 || row[k] > 128)) complete = false;
+        }
+        if (!complete) continue;
+        if (j == 1 || j == 2) {
+          for (int k = 0; k < 10; ++k) {
+            if (row[k] > 0x80) flash_[k] = 0;
+            row[k] = 0;
+          }
+        }
+        p.judge = j;
+        break;
+      }
+    }
+  }
+  // MISS: the first row of top..top+9 past the BAD window with a cell not judged (even
+  // under a section's first row); all ten cells are marked.
+  for (int i = 0; i < 10; ++i) {
+    const int r = top + i;
+    if (r >= count) break;
+    if (row_d_[0][i] >= window_[3][0]) continue;
+    std::uint8_t* row = part->rows[static_cast<std::size_t>(r)].data();
+    bool open = false;
+    for (int k = 0; k < 10; ++k) {
+      if (row[k] != 0 && row[k] < 128) open = true;
+    }
+    if (!open) continue;
+    for (int k = 0; k < 10; ++k) {
+      if (row[k] < 128) row[k] = static_cast<std::uint8_t>(row[k] + 128);
+    }
+    p.judge = 5;
+    break;
+  }
   score(p);
 }
 
 void Machine::score(PlayerState& p) {
+  // A special arrow counted since the last judge shows its sign instead.
+  if (p.seen2 != p.special2) p.judge = 6;
+  if (p.seen3 != p.special3) p.judge = 7;
+  p.seen2 = p.special2;
+  p.seen3 = p.special3;
   switch (p.judge) {
     case 1:
     case 2: {
@@ -346,7 +431,7 @@ void Machine::score(PlayerState& p) {
       p.combo = 0;
       ++p.miss_combo;
       p.life += -(p.life * 500 / 2000) - 20;
-      p.gain += gain_loss_ / 2;
+      p.gain += gain_loss_;  // The whole loss (BAD loses half)
       break;
     default:
       break;
@@ -354,9 +439,6 @@ void Machine::score(PlayerState& p) {
   if (p.judge >= 1 && p.judge <= 7) {
     p.shown = p.judge;
     p.shown_timer = p.judge >= 6 ? 40 : 25;
-  }
-  if (p.judge > 5 || p.judge < 1) {
-    if (p.judge == 0) return;
   }
   if (p.combo > p.max_combo) p.max_combo = p.combo;
   if (p.gain < gain_min_) {
@@ -372,12 +454,12 @@ void Machine::score(PlayerState& p) {
   p.ratio = static_cast<float>(sum / total);
 }
 
-void Machine::auto_play(int base) {
-  // The cells 1 inside the PERFECT window are pressed.
-  const int h = base / 5;
+std::uint32_t Machine::auto_bits(int base) const {
+  // AUTO PLAY: the panels of the cells 1 inside the PERFECT window, added to the pad's.
+  const int h = doubles() ? 0 : base / 5;
   const PlayerState& p = p_[column_player(base)];
   const StxPart* part = chart_.part(p.section_index, p.part);
-  if (part == nullptr) return;
+  if (part == nullptr) return 0;
   std::uint32_t bits = 0;
   for (int i = 0; i < 20; ++i) {
     const int r = top_[h] + i;
@@ -388,14 +470,49 @@ void Machine::auto_play(int base) {
       if (part->rows[static_cast<std::size_t>(r)][static_cast<std::size_t>(base + kButtonCell[b])] == 1) bits |= kButtons[b];
     }
   }
-  if (bits != 0) judge(base, bits);
+  return bits;
+}
+
+std::uint32_t Machine::auto_letter_bits(int base) {
+  // DIVISION with the port's AUTO PLAY (the machine's own auto play never steps the letters):
+  // each section it picks at random what to step, nothing, the G (cell 2), the W (cell 3) or
+  // both, and steps a chosen letter inside a window once the rest of its row is judged, on a
+  // frame with no arrow of its own, so that the letter's sign never takes an arrow's
+  // judgment.
+  const int h = base / 5;
+  const PlayerState& p = p_[column_player(base)];
+  if (auto_section_[h] != p.section_index) {
+    auto_section_[h] = p.section_index;
+    auto_letters_[h] = static_cast<int>(auto_random_() % 4);
+  }
+  const StxPart* part = chart_.part(p.section_index, p.part);
+  if (part == nullptr || auto_letters_[h] == 0) return 0;
+  std::uint32_t bits = 0;
+  for (int i = 0; i < 20; ++i) {
+    const int r = top_[h] + i;
+    if (r >= part->count()) break;
+    if (judge_window(window_, row_d_[h][i]) == 0) continue;
+    const std::uint8_t* row = part->rows[static_cast<std::size_t>(r)].data();
+    bool rest_judged = true;
+    for (int k = base; k < base + 5; ++k) {
+      if (row[k] != 0 && row[k] < 128 && row[k] != 2 && row[k] != 3 && row[k] != 4) rest_judged = false;
+    }
+    if (!rest_judged) continue;
+    for (int b = 0; b < 5; ++b) {
+      const std::uint8_t v = row[base + kButtonCell[b]];
+      if ((v == 2 && (auto_letters_[h] & 1) != 0) || (v == 3 && (auto_letters_[h] & 2) != 0)) bits |= kButtons[b];
+    }
+  }
+  return bits;
 }
 
 void Machine::draw_field(Gl2D& gl, int base) {
   // Moves the position, finds the row under the receptors, keeps the distances of
   // 20 rows for the judge and draws the arrows down to y = -60. The rows of the next
-  // section follow the last one of this.
-  const int h = base / 5;
+  // section follow the last one of this. DOUBLE and HALFDOUBLE draw it once for each half
+  // with one set of rows, distances and position (the program's are global).
+  const int half = base / 5;
+  const int h = doubles() ? 0 : half;
   PlayerState& p = p_[column_player(base)];
   const std::uint32_t mods = mods_[column_player(base)];
   StxPart* part = chart_.part(p.section_index, p.part);
@@ -416,13 +533,14 @@ void Machine::draw_field(Gl2D& gl, int base) {
   int sec = p.section_index, at = p.part;
   StxPart* cur = part;
   int rpb = std::max(1, cur->rows_per_beat());
-  float d = static_cast<float>(cur->start() * 2.4 * f - pos_[h] + idx * 60.0 / rpb);
+  // The rows above the top count in whole ticks (an integer division).
+  float d = static_cast<float>(cur->start() * 2.4 * f - pos_[h] + static_cast<double>(static_cast<unsigned>(idx) * 60u / static_cast<unsigned>(rpb)));
   float found = 0;
   bool any = false;
-  const float shown = static_cast<float>(speed_shown_[h]);
+  const float shown = static_cast<float>(speed_shown_[half]);
   gl.color(1, 1, 1, 1);
   gl.push();
-  gl.translate(doubles() ? kDoubleFieldX[h] : kFieldX[h], 0);
+  gl.translate(doubles() ? kDoubleFieldX[half] : kFieldX[half], 0);
   while (true) {
     if (d > -5.0f && d < 5.0f) {
       found = d - 4.0f;
@@ -433,7 +551,9 @@ void Machine::draw_field(Gl2D& gl, int base) {
     }
     if (cur->count() == 0 || (chart_.count(sec + 1, 0) == 0 && cur->count() <= idx)) break;
     top_[h] = current_[h] <= 10 ? 0 : current_[h] - 10;
-    if (sec == p.section_index && current_[h] + 10 > idx && idx - top_[h] < 20 && idx >= top_[h]) {
+    // (Rows of the next section are kept too when their number fits: the program does not
+    // look at the section.)
+    if (current_[h] + 10 > idx && idx - top_[h] < 20 && idx >= top_[h]) {
       row_d_[h][idx - top_[h]] = static_cast<int>(d);
     }
     const float y = kReceptorY - shown * d / 1000.0f;
@@ -443,7 +563,7 @@ void Machine::draw_field(Gl2D& gl, int base) {
       if ((mods & 0x10) != 0 && y > 196.0f) alpha = (256.0f - y) / 60.0f;  // VANISH
       if ((mods & 0x80) != 0) alpha = 0.0f;
       gl.color(1, 1, 1, std::max(0.0f, std::min(1.0f, alpha)));
-      if (sec == p.section_index && idx == current_[h]) {
+      if (idx == current_[h]) {  // (In any section drawn, as the program does)
         for (int k = 0; k < 5; ++k) {
           const std::uint8_t v = row[base + k];
           if (v == 2 || v == 130 || v == 3 || v == 131) p.flag = 0;
@@ -467,7 +587,7 @@ void Machine::draw_field(Gl2D& gl, int base) {
     ++idx;
     if (y <= -60.0f) break;
     if (chart_.count(sec, 0) <= idx && chart_.count(sec + 1, 0) != 0) {
-      at = sec == p.section_index ? p.next_part : 0;
+      at = p.next_part;  // Every later section is drawn in the part chosen for the next
       ++sec;
       idx = 0;
       cur = chart_.part(sec, at);
@@ -499,8 +619,9 @@ void Machine::draw_field(Gl2D& gl, int base) {
     if (const StxPart* np = chart_.part(p.section_index, p.part)) {
       p.factor = static_cast<double>(np->bpm()) * 60.0 / 14400.0;
     }
-    pos_[h] = -static_cast<double>(found);
-    if (doubles()) pos_[0] = pos_[1] = -static_cast<double>(found);
+    // The position starts again 3 ticks behind the row found.
+    pos_[h] = -3.0 - static_cast<double>(found);
+    if (doubles()) pos_[0] = pos_[1] = pos_[h];
     p.lead = 0;
     if ((players_ & play::kDivision) != 0) {
       if (const StxPart* np = chart_.part(p.section_index, p.part)) {
@@ -508,10 +629,15 @@ void Machine::draw_field(Gl2D& gl, int base) {
         if (np->field(0x38) < np->field(0x40)) p.lead = 2;
       }
     }
-    for (int& v : row_d_[h]) v = window_[3][1] + 200;
+    // A variable plus 200, but the variable is never written, so 200.
+    for (int& v : row_d_[h]) v = 200;
     top_[h] = current_[h] = 0;
+    // The section's counts start again: judges, special arrows (and the signs' copies of
+    // them), the extra counters and the part chosen for the next section.
     std::memset(p.section, 0, sizeof p.section);
-    p.special2 = 0;
+    p.special2 = p.special3 = 0;
+    p.seen2 = p.seen3 = 0;
+    p.extra[0] = p.extra[1] = p.extra[2] = 0;
     p.next_part = 0;
   }
 }
@@ -849,6 +975,11 @@ void Machine::draw_life(Gl2D& gl, int base) {
 }
 
 void Machine::game_play(Gl2D& gl) {
+  // The presses of the last frame restart their flashes.
+  for (int c = 0; c < 10; ++c) {
+    if ((press_new_ & (1u << c)) != 0) press_[c] = 0;
+  }
+  press_new_ = 0;
   if ((pressed_ & input::kTest) != 0) {
     game_stop();
     state_ = 22;
@@ -886,14 +1017,14 @@ void Machine::game_play(Gl2D& gl) {
   for (int h = 0; h < 2; ++h) {
     if (both || h == 0 || doubles()) pos_[h] += dt * p_[column_player(h * 5)].factor;
   }
-  // The speeds shown move 50 a frame toward the player's speed times the part's.
+  // The speeds shown move 50 a frame toward the player's speed times the part's (truncated).
   for (int h = 0; h < 2; ++h) {
     const int who = column_player(h * 5);
     const std::uint32_t m = mods_[who];
     (void)m;
     const int speed = speed_random_[h];
     const StxPart* part = chart_.part(p_[who].section_index, p_[who].part);
-    const int goal = part != nullptr && part->speed() != 0 ? static_cast<int>(std::lround(static_cast<double>(part->speed()) / 1000.0 * speed)) : speed;
+    const int goal = part != nullptr && part->speed() != 0 ? static_cast<int>(static_cast<double>(part->speed()) / 1000.0 * speed) : speed;
     const int diff = goal - speed_shown_[h];
     speed_shown_[h] += diff > 50 ? 50 : diff < -50 ? -50 : diff;
   }
@@ -950,19 +1081,38 @@ void Machine::game_play(Gl2D& gl) {
   if (mode_ == kBattle && !demo_) draw_battle(gl);
   const bool field[2] = {doubles() || p1, doubles() || p2};
   for (int h = 0; h < 2; ++h) {
-    if (!field[h] || (doubles() && h == 1)) continue;
+    // DOUBLE and HALFDOUBLE draw their whole frame once for each half: twice, its glow
+    // added twice (as the original does).
+    if (!field[h]) continue;
     draw_frame(gl, h * 5);
   }
   for (int h = 0; h < 2; ++h) {
     if (field[h]) draw_field(gl, h * 5);
   }
-  // Judging: the new panels of each pad, or AUTO PLAY.
-  for (int h = 0; h < 2; ++h) {
-    if (!field[h]) continue;
-    if (auto_play_ || demo_) {
-      auto_play(h * 5);
-    } else {
-      judge(h * 5, pressed_ >> (h * input::kPlayer2Shift) & 0x1f);
+  // Judging, once for each player who plays: the new panels of each pad, with the demo's
+  // automatic panels added (as the program does). The port's AUTO PLAY judges only its own
+  // panels; the player's still light the pads. DOUBLE and HALFDOUBLE take both pads (P2's
+  // for the right half).
+  const bool autop = auto_play_ || demo_;
+  const auto pad = [&](int h) {
+    const std::uint32_t bits = pressed_ >> (h * input::kPlayer2Shift) & 0x1f;
+    if (!auto_play_) return bits;
+    for (int b = 0; b < 5; ++b) {
+      if ((bits & kButtons[b]) != 0) press(h * 5 + kButtonCell[b]);
+    }
+    return 0u;
+  };
+  if (doubles()) {
+    std::uint32_t bits = pad(0) | pad(1) << input::kPlayer2Shift;
+    if (autop) bits |= auto_bits(0) | auto_bits(5) << input::kPlayer2Shift;
+    judge_double(bits);
+  } else {
+    for (int h = 0; h < 2; ++h) {
+      if (!field[h]) continue;
+      std::uint32_t bits = pad(h);
+      if (autop) bits |= auto_bits(h * 5);
+      if (auto_play_ && !demo_ && (players_ & play::kDivision) != 0 && bits == 0) bits = auto_letter_bits(h * 5);
+      judge(h * 5, bits);
     }
   }
   for (int h = 0; h < 2; ++h) {

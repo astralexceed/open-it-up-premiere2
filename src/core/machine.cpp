@@ -172,8 +172,10 @@ bool Machine::load_spr(Spr& into, const std::string& name) {
 void Machine::draw_spr(Gl2D& gl, const Spr& spr, int piece, bool additive) {
   // One piece, or the whole tile: screen pixels with y down, texture pixels
   // of 256.
+  // A tile is drawn from its last piece to its first (where they overlap, the first is on top).
   gl.set_additive(additive);
-  for (std::size_t i = 0; i < spr.pieces.size(); ++i) {
+  for (std::size_t n = spr.pieces.size(); n-- > 0;) {
+    const std::size_t i = n;
     if (piece >= 0 && static_cast<int>(i) != piece) continue;
     const SprPiece& p = spr.pieces[i];
     if (!p.texture.valid()) continue;
@@ -506,7 +508,10 @@ void Machine::draw_mods(Gl2D& gl) {
     const int x = p == 0 ? 0 : 0x260;
     gl.color(1, 1, 1, 1);
     ui_.piece(gl, x, 0x114, 36);
-    if (mode_ != kDivision) ui_.piece(gl, x, 0xf4, 34);
+    // RANDOM's icon is red in DIVISION (where RANDOM is not allowed).
+    if (mode_ == kDivision) gl.color(1, 0, 0, 1);
+    ui_.piece(gl, x, 0xf4, 34);
+    gl.color(1, 1, 1, 1);
     ui_.piece(gl, x, 0xd4, 35);
     ui_.piece(gl, x, 0xb4, 37);
     ui_.piece(gl, x, 0x94, 38);

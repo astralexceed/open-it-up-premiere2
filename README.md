@@ -135,7 +135,7 @@ The bezel is `Data/crt/bezel.png`, next to the game; it is written there the fir
 
 ### AUTO PLAY
 
-To follow the songs without a dance pad, turn on **AUTO PLAY (every arrow PERFECT)** in **Additional settings**. The machine steps every arrow on its exact time and judges it PERFECT; your own steps still light the pads but do not count. It works in every mode, with one or two players.
+To follow the songs without a dance pad, turn on **AUTO PLAY (every arrow PERFECT)** in **Additional settings**. The machine steps every arrow on its exact time and judges it PERFECT; your own steps still light the pads but do not count. It works in every mode, with one or two players. In Division it also chooses for you: at each choice section it picks at random to step the G, the W, both or neither, so the songs change from play to play.
 
 Songs played with AUTO PLAY count like any other: the score and the grade show them, and they can earn the [bonus stage](#bonus-stage). It is saved with the other settings, so remember to turn it off when you want to play for real. It is not part of the original game and does not change the demo.
 
@@ -157,6 +157,8 @@ Each row is judged as a whole: the worst judgment of its arrows counts once. The
 
 A row that goes past the BAD window with an arrow not stepped is a MISS. **GOOD breaks the combo.**
 
+Double and Half-Double judge their ten panels differently: a step marks its arrow in the first row of the window, and while that row still has arrows left, the step goes on to mark the next row too. A row is judged when all its arrows are marked, by the window of its last step (there is no worst-of), and a MISS can come in the first row of a section.
+
 ### Score and life
 
 | Judgment | Score | Life |
@@ -165,7 +167,7 @@ A row that goes past the BAD window with an arrow not stepped is a MISS. **GOOD 
 | GREAT | 500, and from a combo of 4 on, 500 + 100 x combo more | + gain x 10 / 1000, then gain + 16 |
 | GOOD | | |
 | BAD | | -50, gain - 350 |
-| MISS | | loses a quarter of itself and 20 more, gain - 350 |
+| MISS | | loses a quarter of itself and 20 more, gain - 700 |
 
 The life starts at 500. The gain stays between a minimum and a maximum set by LEVEL (200 to 1,000, 100 to 900 and 0 to 800; it starts at 500, 300 and 100). The ratio that decides the grade is (PERFECT + 0.9 GREAT + 0.6 GOOD - 0.5 BAD - MISS + 0.03 x max combo) / arrows; in Event mode the max combo does not count.
 
@@ -175,7 +177,7 @@ A stage is cleared with a ratio of 0.6 or more (the first stage in Normal is alw
 
 ### Division
 
-Division charts are made of sections. Each section has up to ten parts, and each part says which counts (PERFECTs, GREATs, MISSes, the special arrows stepped...) lead to it. Stepping a special arrow picks the next section's part: the last one whose ranges hold your counts.
+Division charts are made of sections. Each section has up to ten parts, and each part says which counts (PERFECTs, GREATs, MISSes, the special arrows stepped...) lead to it. Stepping a special arrow picks the next section's part: the last one whose ranges hold your counts, or the first part if none does. Every section starts its counts from zero.
 
 ## Codes
 
@@ -189,7 +191,7 @@ The panels also play on those screens: the lower corners turn the carousel and t
 | Random speed | ↗ ↗ ↖ ↗ ↘ | `E E Q E C` | `O O U O .` | A new speed (x1 to x4) every 48 rows. Turns the fixed speed off. |
 | Vanish | ↗ ↗ ↖ ↗ ↖ | `E E Q E Q` | `O O U O U` | The arrows fade out before reaching the receptors. |
 | Mirror | ↖ ↖ ↗ ↖ ↙ | `Q Q E Q Z` | `U U O U M` | Mirrors the arrows. |
-| Random | ↖ ↖ ↗ ↖ ↗ | `Q Q E Q E` | `U U O U O` | Each row's arrows fall on random panels. Not in Division. |
+| Random | ↖ ↖ ↗ ↖ ↗ | `Q Q E Q E` | `U U O U O` | Each row's arrows fall on random panels. Not in Division, where its icon turns red. |
 | No arrows | ↖ ↗ ↖ ↘ ↙ | `Q E Q C Z` | `U O U . M` | The arrows are not drawn, but they still count. |
 | Difficulty | ↗ ↗ ↗ | `E E E` | `O O O` | Song list only, in Normal, Hard or Crazy: Normal → Hard → Crazy → Normal, with that difficulty's list. |
 | Clear all | ↖ ↗ ↖ ↗ ↖ ↗ | `Q E Q E Q E` | `U O U O U O` | Removes all of that player's codes. |

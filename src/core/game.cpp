@@ -563,7 +563,7 @@ void Machine::draw_receptors(Gl2D& gl, int base, bool additive) {
       gl.scale(kGlowScale[n / 2], kGlowScale[n / 2]);
       gl.rotate(static_cast<float>(n * 2));
       constexpr float a = 0.40392157f, b = 0.99215686f;
-      gl.quad(glow_texture_.id, {-120, -120, a, a}, {-120, 120, a, b}, {120, 120, b, b}, {120, -120, b, a});
+      gl.tile(glow_texture_.id, glow_texture_.width, glow_texture_.height, {-120, -120, a, a}, {-120, 120, a, b}, {120, 120, b, b}, {120, -120, b, a});
       gl.pop();
       gl.color(1, 1, 1, 1);
     }
@@ -593,7 +593,8 @@ void Machine::draw_battle(Gl2D& gl) {
   const TextureId tex = first.texture.id;
   if (!first.texture.valid()) return;
   const auto cell = [&](float u0, float v0, float u1, float v1) {
-    gl.quad(tex, {0, 48, u0, v0}, {0, 0, u0, v1}, {40, 0, u1, v1}, {40, 48, u1, v0});
+    gl.tile(tex, first.texture.width, first.texture.height, {0, 48, u0, v0}, {0, 0, u0, v1}, {40, 0, u1, v1},
+            {40, 48, u1, v0});
   };
   const auto number = [&](int value) {
     gl.push();
@@ -753,7 +754,7 @@ void Machine::draw_judgment(Gl2D& gl, int base) {
         const int d = value % 10;
         const float u0 = static_cast<float>(d % 5) * 0.171875f, v0 = static_cast<float>(d / 5) * 0.17578125f + 0.65625f;
         const float u1 = u0 + 0.171875f, v1 = v0 + 0.17578125f;
-        gl.quad(combo_texture_.id, {0, 45, u0, v0}, {0, 0, u0, v1}, {44, 0, u1, v1}, {44, 45, u1, v0});
+        gl.tile(combo_texture_.id, combo_texture_.width, combo_texture_.height, {0, 45, u0, v0}, {0, 0, u0, v1}, {44, 0, u1, v1}, {44, 45, u1, v0});
         value /= 10;
         gl.translate(-40, 0);
       }
@@ -820,12 +821,12 @@ void Machine::draw_life(Gl2D& gl, int base) {
     if (ui_.font.valid()) {
       const auto x1 = static_cast<float>(std::min(width, 255));
       const float u1 = std::min(u, 1.0f);
-      gl.quad(ui_.font.id, {-1, 22, 0, 0.84765625f}, {-1, 6, 0, 0.91796875f}, {x1, 6, u1, 0.91796875f},
+      gl.tile(ui_.font.id, ui_.font.width, ui_.font.height, {-1, 22, 0, 0.84765625f}, {-1, 6, 0, 0.91796875f}, {x1, 6, u1, 0.91796875f},
               {x1, 22, u1, 0.84765625f});
       if (width > 255) {
         gl.translate(244, 0);
         const auto x2 = static_cast<float>(width - 255);
-        gl.quad(ui_.font.id, {-1, 22, 0, 0.92578125f}, {-1, 6, 0, 0.99609375f}, {x2, 6, u - 1.0f, 0.99609375f},
+        gl.tile(ui_.font.id, ui_.font.width, ui_.font.height, {-1, 22, 0, 0.92578125f}, {-1, 6, 0, 0.99609375f}, {x2, 6, u - 1.0f, 0.99609375f},
                 {x2, 22, u - 1.0f, 0.92578125f});
       }
     }
@@ -834,12 +835,12 @@ void Machine::draw_life(Gl2D& gl, int base) {
     if (base == 0) {
       gl.translate(32, 445);
       const auto x0 = static_cast<float>(253 - s);
-      gl.quad(life_texture_.id, {x0, 22, u0, 0.92578125f}, {x0, 6, u0, 0.99609375f}, {256, 6, 1, 0.99609375f},
+      gl.tile(life_texture_.id, life_texture_.width, life_texture_.height, {x0, 22, u0, 0.92578125f}, {x0, 6, u0, 0.99609375f}, {256, 6, 1, 0.99609375f},
               {256, 22, 1, 0.92578125f});
     } else {
       gl.translate(352, 445);
       const auto x0 = static_cast<float>(s + 2);
-      gl.quad(life_texture_.id, {x0, 22, u0, 0.92578125f}, {x0, 6, u0, 0.99609375f}, {-1, 6, 1, 0.99609375f},
+      gl.tile(life_texture_.id, life_texture_.width, life_texture_.height, {x0, 22, u0, 0.92578125f}, {x0, 6, u0, 0.99609375f}, {-1, 6, 1, 0.99609375f},
               {-1, 22, 1, 0.92578125f});
     }
   }
@@ -1073,7 +1074,7 @@ void Machine::draw_big_number(Gl2D& gl, int x, int y, int value, int digits) {
     const float u0 = static_cast<float>(d % 8) * 0.125f, v0 = static_cast<float>(d / 8) * 0.12109375f + 0.3046875f;
     const float u1 = u0 + 0.125f, v1 = v0 + 0.12109375f;
     const auto fx = static_cast<float>(x), fy = static_cast<float>(y);
-    gl.quad(ui_.font.id, {fx, fy + 31, u0, v0}, {fx, fy, u0, v1}, {fx + 32, fy, u1, v1}, {fx + 32, fy + 31, u1, v0});
+    gl.tile(ui_.font.id, ui_.font.width, ui_.font.height, {fx, fy + 31, u0, v0}, {fx, fy, u0, v1}, {fx + 32, fy, u1, v1}, {fx + 32, fy + 31, u1, v0});
     value /= 10;
     x -= 22;
   }

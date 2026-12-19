@@ -35,6 +35,7 @@ class FakeHost : public piu::Host {
   std::vector<int> tracks;  // -1 = stop.
   std::vector<int> sounds;  // sound | channel << 8.
   unsigned next_id = 1;
+  std::map<unsigned, std::string> names;  // Of each texture given.
 
   std::optional<std::string> read_text(const std::string& path) override {
     const auto it = files.find(path);
@@ -44,6 +45,7 @@ class FakeHost : public piu::Host {
   piu::Texture texture(const std::string& path) override {
     const auto it = pictures.find(path);
     if (it == pictures.end()) return {};
+    names[next_id] = path;
     return piu::Texture{next_id++, it->second.width, it->second.height};
   }
   std::optional<piu::Pixels> pixels(const std::string& path) override {
@@ -314,7 +316,8 @@ void test_title_join() {
   check(m.state() == 12, "title: on to the mode select");
   run_until_not(m, list, 12, 200);
   check(m.state() == 13, "modes: 87 frames of entry");
-  // DR to HARD, then center twice.
+  // DR to HARD, then center twice. The pads are read once the carousel has been still two frames.
+  run_frames(m, list, 2);
   press(m, list, piu::input::kDownRight);
   run_frames(m, list, 12);
   press(m, list, piu::input::kCenter);
@@ -332,6 +335,87 @@ void test_title_join() {
   m.frame(list);
   check(m.state() == 20 && m.song() == 104, "list: the song starts");
   check((m.players() & piu::play::kHard) != 0, "run -h");
+}
+
+// A BGA with a full screen picture in each of these layers, shown from frame 0 to 1000.
+std::string screen_bga(const std::vector<std::pair<int, std::string>>& layers) {
+  std::string out = "{\"source\":\"X.BGA\",\"strt\":0,\"layers\":[";
+  bool first = true;
+  for (const auto& [index, name] : layers) {
+    const auto key = [](int tick) {
+      return "{\"tick\":" + std::to_string(tick) +
+             ",\"visible\":1,\"x\":0,\"y\":0,\"pivot_x\":0,\"pivot_y\":0,\"scale\":1,\"rotation\":0,\"red\":1,\"green\":1,\"blue\":1,\"alpha\":1}";
+    };
+    out += std::string(first ? "" : ",") + "{\"index\":" + std::to_string(index) + ",\"name\":\"" + name + ".tga\",\"keys\":[" + key(0) +
+           "," + key(1000) + "]}";
+    first = false;
+  }
+  return out + "]}";
+}
+
+void test_mode_turn() {
+  // Turning the mode carousel: the background changes once, the card in the middle changes
+  // once, half way through the move, and no frame is empty up to the song list.
+  FakeHost host = make_host();
+  for (const char* card : {"mm_ez", "mm_h", "mm_cz", "mm_hd", "mm_fd", "mm_bt", "mm_dv"}) {
+    host.pictures[std::string("png/99/") + card] = picture(256, 256);
+  }
+  for (const char* p : {"png/099a/ez", "png/099a/hd", "png/0972/pic", "png/099ehc/list"}) host.pictures[p] = picture(256, 256);
+  host.files["bga/099a"] = screen_bga({{32, "ez"}, {33, "hd"}});
+  host.files["bga/0972"] = screen_bga({{0, "pic"}});
+  host.files["bga/099ehc"] = screen_bga({{33, "list"}});
+  piu::Machine m(host);
+  piu::DrawList list;
+  piu::MachineConfig c;
+  c.coins_per_credit = 0;
+  m.power_on(c);
+  while (m.state() != 8) m.frame(list);
+  press(m, list, piu::input::kCenter);
+  run_until_not(m, list, 8, 100);
+  run_until_not(m, list, 12, 200);
+  run_frames(m, list, 5);
+  std::string middle, back;
+  int middle_changes = 0, back_changes = 0, empty = 0;
+  const auto look = [&] {
+    std::string card, ground;
+    float best = 1000;
+    for (const piu::Batch& b : list.batches()) {
+      const std::string name = host.names[b.texture];
+      if (name.compare(0, 9, "png/099a/") == 0) ground = name;
+      if (name.compare(0, 7, "png/99/") != 0) continue;
+      for (std::size_t i = b.first; i + 5 < b.first + b.count; i += 6) {
+        const float x = (list.vertices()[i].x + list.vertices()[i + 2].x) / 2;
+        if (std::fabs(x - 320) <= best) best = std::fabs(x - 320), card = name;
+      }
+    }
+    if (std::getenv("PIU_TRACE") != nullptr) {
+      std::printf("state %d  background %-12s middle %-12s off by %.0f\n", m.state(), ground.c_str(), card.c_str(), best);
+    }
+    if (!middle.empty() && card != middle) ++middle_changes;
+    if (!back.empty() && ground != back) ++back_changes;
+    middle = card;
+    back = ground;
+  };
+  look();
+  m.set_held(piu::input::kDownRight);
+  m.frame(list);
+  look();
+  m.set_held(0);
+  for (int i = 0; i < 14; ++i) {
+    m.frame(list);
+    look();
+  }
+  check(middle == "png/99/mm_h" && back == "png/099a/hd", "carousel: on to HARD");
+  check(middle_changes == 1, "carousel: the middle card changes once");
+  check(back_changes == 1, "carousel: the background changes once");
+  press(m, list, piu::input::kCenter);
+  m.set_held(piu::input::kCenter);
+  for (int i = 0; i < 100 && m.state() != 17; ++i) {
+    m.frame(list);
+    m.set_held(0);
+    if (list.vertices().empty()) ++empty;
+  }
+  check(m.state() == 17 && empty == 0, "from the modes to the songs: no empty frame");
 }
 
 void test_list_timeout() {
@@ -461,6 +545,7 @@ int main() {
   test_stx();
   test_attract();
   test_title_join();
+  test_mode_turn();
   test_list_timeout();
   test_game_auto();
   test_game_miss();

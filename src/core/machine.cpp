@@ -147,7 +147,10 @@ void Machine::draw_bga(Gl2D& gl, const LoadedBga& bga, int t) {
 void Machine::draw_layer(Gl2D& gl, const LoadedBga& bga, int t, int layer, float alpha) {
   // One layer of a BGA at frame t.
   if (!bga.player) return;
-  bga.player->draw_layer(gl.list(), layer, static_cast<float>(t < 0 ? 0 : t), 1.0f, 0, 0, alpha, list_matrix(gl));
+  if (const std::optional<Color> last =
+          bga.player->draw_layer(gl.list(), layer, static_cast<float>(t < 0 ? 0 : t), 1.0f, 0, 0, alpha, list_matrix(gl))) {
+    gl.color(*last);
+  }
 }
 
 bool Machine::load_spr(Spr& into, const std::string& name) {
@@ -269,7 +272,7 @@ void Machine::frame(DrawList& out) {
     case 3: logo_exit(); break;
     case 4: help_load(); break;
     case 5: help_play(gl); break;
-    case 6: help_exit(); break;
+    case 6: help_exit(gl); break;
     case 7: title_load(); break;
     case 8: title_play(gl); break;
     case 9:
@@ -279,11 +282,11 @@ void Machine::frame(DrawList& out) {
       state_ = 0;
       break;
     case 10: stage_picture(gl); break;
-    case 11: mode_load(); break;
+    case 11: mode_load(gl); break;
     case 12: mode_in(gl); break;
     case 13: mode_play(gl); break;
     case 14: mode_out(gl); break;
-    case 15: list_load(); break;
+    case 15: list_load(gl); break;
     case 16: list_in(gl); break;
     case 17: list_play(gl); break;
     case 18: run_start(); break;
@@ -361,30 +364,30 @@ void Machine::help_load() {
 
 void Machine::help_play(Gl2D& gl) {
   if ((pressed_ & input::kTest) != 0) {
-    help_exit();
+    help_exit(gl);
     state_ = 22;
     return;
   }
   if (frame_count_ < 1620) {
     draw_bga(gl, screen_, frame_count_++);
   } else {
-    help_exit();
+    help_exit(gl);
     return;
   }
   if ((players_ & 3) == 0) {
-    if (coin_count() != 0) help_exit();
+    if (coin_count() != 0) help_exit(gl);
   } else if ((pressed_ & (input::kCenter | input::kCenter << input::kPlayer2Shift)) != 0) {
     host_.play_sound(kSoundStart, kChannelStart, false);
-    help_exit();
+    help_exit(gl);
   }
 }
 
-void Machine::help_exit() {
+void Machine::help_exit(Gl2D& gl) {
   host_.stop_track();
   if ((players_ & 3) == 0) {
     state_ = 0;
   } else {
-    mode_load();
+    mode_load(gl);
   }
 }
 
@@ -429,7 +432,7 @@ void Machine::title_play(Gl2D& gl) {
     if (config_.show_help != 0 && config_.game_mode != 1) {
       help_load();
     } else {
-      mode_load();
+      mode_load(gl);
     }
   }
   draw_bga(gl, screen_, frame_count_ % 676);
@@ -509,6 +512,7 @@ void Machine::draw_mods(Gl2D& gl) {
   // icons of arrow541 (36 speed, 34 random, 35 mirror, 37 vanish, 38 unseen), the mode
   // (31-33, not on the mode screen), then the lit ones (7-9 speed, 12 random speed,
   // 10, 11, 13, 14).
+  gl.color(1, 1, 1, 1);
   for (int p = 0; p < 2; ++p) {
     if ((players_ & (1u << p)) == 0) continue;
     if (doubles() && p != column_player(0)) continue;

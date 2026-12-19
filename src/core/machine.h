@@ -198,7 +198,7 @@ class Machine {
   void logo_exit();             // 3
   void help_load();             // 4
   void help_play(Gl2D& gl);     // 5
-  void help_exit();             // 6
+  void help_exit(Gl2D& gl);     // 6
   void title_load();            // 7
   void title_play(Gl2D& gl);    // 8
   void title_join(int player);
@@ -211,19 +211,24 @@ class Machine {
 
   // Selection (select.cpp).
   void stage_picture(Gl2D& gl);   // 10
-  void mode_load();               // 11
+  void mode_load(Gl2D& gl);       // 11 (draws 12's first frame)
   void mode_in(Gl2D& gl);         // 12
   void mode_play(Gl2D& gl);       // 13
   void mode_out(Gl2D& gl);        // 14
-  void list_load();               // 15
+  void list_load(Gl2D& gl);       // 15 (draws 16's first frame)
   void list_in(Gl2D& gl);         // 16
   void list_play(Gl2D& gl);       // 17
   void run_start();               // 18
   int place_mode(int place) const;
-  int card_count() const;
+  int card_count() const { return card_count_; }
+  // The cards of the mode carousel, set when it loads (5 with both players, else 6) and when
+  // the other player joins there.
+  int card_count_ = 6;
   void select_join();
   void select_codes();
   void draw_mode_card(Gl2D& gl, int place);
+  void draw_mode_entry(Gl2D& gl, int t, bool list);
+  void draw_list_frame(Gl2D& gl);
   void draw_jacket(Gl2D& gl, int place);
   void draw_carousel(Gl2D& gl, bool list, int dir, float alpha, int entry = -1);
   void draw_countdown(Gl2D& gl, int seconds);

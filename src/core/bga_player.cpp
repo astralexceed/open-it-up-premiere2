@@ -110,11 +110,15 @@ std::optional<Color> BgaPlayer::draw(DrawList& out, float t, float brightness, f
   return last;
 }
 
-void BgaPlayer::draw_layer(DrawList& out, int slot, float t, float brightness, float dx, float dy, float alpha,
-                           const Matrix& outer) const {
+std::optional<Color> BgaPlayer::draw_layer(DrawList& out, int slot, float t, float brightness, float dx, float dy, float alpha,
+                                           const Matrix& outer) const {
+  // One layer takes the same path as the whole BGA: it leaves its color set too.
+  std::optional<Color> last;
   for (const Layer& layer : layers_) {
-    if (layer.slot == slot) (void)draw_one(out, layer, t, brightness, alpha, dx, dy, outer);
+    if (layer.slot != slot) continue;
+    if (const std::optional<Color> set = draw_one(out, layer, t, brightness, alpha, dx, dy, outer)) last = set;
   }
+  return last;
 }
 
 std::optional<Color> BgaPlayer::draw_one(DrawList& out, const Layer& layer, float t, float brightness, float alpha,

@@ -108,8 +108,6 @@ void Machine::stage_picture(Gl2D& gl) {
 
 // ---- The mode carousel.
 
-int Machine::card_count() const { return (players_ & 3) == 3 ? 5 : 6; }
-
 int Machine::place_mode(int place) const {
   const int n = card_count();
   place = ((place % n) + n) % n;
@@ -121,8 +119,10 @@ int Machine::place_mode(int place) const {
   return place == 5 ? kDivision : place;
 }
 
-void Machine::mode_load() {
+void Machine::mode_load(Gl2D& gl) {
+  // The first frame of the entry follows at once, with no empty frame between.
   host_.stop_track();
+  card_count_ = (players_ & 3) == 3 ? 5 : 6;
   static const char* const kMenus[4] = {"0991", "0991", "0992", "0993"};
   const int lang = config_.language >= 0 && config_.language < 4 ? config_.language : 0;
   load_bga(menu_, kMenus[lang]);
@@ -145,6 +145,7 @@ void Machine::mode_load() {
   std::memset(code3_, 0, sizeof code3_);
   std::memset(code6_, 0, sizeof code6_);
   state_ = 12;
+  mode_in(gl);
 }
 
 void Machine::draw_mode_card(Gl2D& gl, int place) {
@@ -170,7 +171,8 @@ void Machine::draw_jacket(Gl2D& gl, int place) {
 }
 
 void Machine::draw_carousel(Gl2D& gl, bool list, int dir, float alpha, int entry) {
-  // Modes or list: eight cards around the middle one, at y = 318. d is the
+  // Modes or list: eight cards around the middle one, at y = 318 (the list's
+  // at 313). d is the
   // move under way: +1 a frame after a step to the left, -1 after a step to the right.
   const int d = dir;
   const int s = d > 0 ? 1 : d < 0 ? -1 : 0;
@@ -188,7 +190,7 @@ void Machine::draw_carousel(Gl2D& gl, bool list, int dir, float alpha, int entry
     gl.push();
     // On entry the cards spread out from the middle over 30 frames.
     if (entry >= 0) x = 320 + (x - 320) * std::min(entry, 30) / 30;
-    gl.translate(static_cast<float>(x), 318);
+    gl.translate(static_cast<float>(x), list ? 313.0f : 318.0f);
     gl.scale(static_cast<float>(sc), static_cast<float>(sc));
     card(i + select_place_ + s);
     gl.pop();
@@ -223,7 +225,7 @@ void Machine::draw_carousel(Gl2D& gl, bool list, int dir, float alpha, int entry
     draw_layer(gl, screen_, 0, 38);
     gl.color(1, 1, 1, alpha);
     gl.push();
-    gl.translate(320, 318);
+    gl.translate(320, list ? 313.0f : 318.0f);
     if (select_marked_) gl.scale(1.1f, 1.1f);
     card(select_place_);
     gl.pop();
@@ -250,15 +252,21 @@ void Machine::draw_countdown(Gl2D& gl, int seconds) {
 }
 
 void Machine::select_join() {
-  // The other player joins with a credit, except in DOUBLE.
-  if (doubles() || !has_credit()) return;
-  for (int p = 0; p < 2; ++p) {
-    if ((players_ & (1u << p)) != 0) continue;
-    if ((pressed_ & (input::kCenter << (p * input::kPlayer2Shift))) == 0) continue;
-    spend_credit();
-    players_ |= 1u << p;
-    host_.play_sound(kSoundMove, kChannelMove, false);
+  // The other player joins with a credit, except in DOUBLE and HALFDOUBLE. On the mode
+  // carousel the cursor goes back to the first card. In EVENT the players' word also takes
+  // 0x1000 (nothing reads it).
+  if (has_credit() && (players_ & play::kDoubles) == 0) {
+    for (int p = 0; p < 2; ++p) {
+      if ((players_ & (1u << p)) != 0) continue;
+      if ((pressed_ & (input::kCenter << (p * input::kPlayer2Shift))) == 0) continue;
+      if (state_ == 13) select_place_ = 0;
+      host_.play_sound(kSoundMove, kChannelMove, false);
+      spend_credit();
+      players_ |= 1u << p;
+      if (config_.game_mode == 1) players_ |= 0x1000;
+    }
   }
+  if ((players_ & 3) == 3) card_count_ = 5;
 }
 
 void Machine::select_codes() {
@@ -357,12 +365,14 @@ int mode_layer(int mode) {
 }  // namespace
 
 void Machine::draw_mode_frame(Gl2D& gl) {
-  // 099's layers 29 to 49 at frame 0, but 32-34 and 45; 46 at frame 420; 38 only
-  // while the carousel moves.
+  // 099's layers 29 to 49 at frame 0, but 32-34 and 45; 38 only while the carousel
+  // moves. Layer 46 is drawn at frame 420 and then, falling through the program's switch,
+  // at frame 0 as well.
   for (int layer = 29; layer < 50; ++layer) {
     if (layer == 32 || layer == 33 || layer == 34 || layer == 45) continue;
+    if (layer == 46) draw_layer(gl, screen_, 420, 46);
     if (layer == 38 && select_dir_ == 0) continue;
-    draw_layer(gl, screen_, layer == 46 ? 420 : 0, layer);
+    draw_layer(gl, screen_, 0, layer);
   }
 }
 
@@ -418,12 +428,10 @@ void Machine::draw_select_players(Gl2D& gl, bool list) {
 }
 
 void Machine::draw_echo(Gl2D& gl, bool list) {
-  // Three growing, fading copies of the middle card, under the caller's
-  // scale of 1.1.
+  // Three growing, fading copies of the middle card. The caller scales by 1.1.
   // Half the move counter (it goes up by 2 a frame): one frame of the echo a frame.
   const int f = (select_move_ / 2) % 50;
   gl.push();
-  gl.scale(1.1f, 1.1f);
   gl.translate(291, list ? 285.0f : 289.0f);
   struct Echo {
     int below;
@@ -447,10 +455,46 @@ void Machine::draw_echo(Gl2D& gl, bool list) {
   gl.color(1, 1, 1, 1);
 }
 
+void Machine::draw_mode_entry(Gl2D& gl, int t, bool list) {
+  // The cards spreading out over 30 frames. The right ones (4 to 1, drawn first) come
+  // from near the middle to x = 560, 540, 500 and 440 at full alpha less 0.25 a step; the left
+  // ones (-4 to 0) from 320 to 80, 100, 140, 200 and 320, their alpha rising with t (t / 30
+  // less 0.25 a step). Each at y = 318, scaled 1 - |i| / 10, the mode of place i.
+  if (t > 30) t = 30;
+  const float rise = static_cast<float>(t) / 30.0f;
+  const auto card = [&](int i, int x, float alpha) {
+    gl.color(1, 1, 1, alpha);
+    gl.push();
+    gl.translate(static_cast<float>(x), list ? 313.0f : 318.0f);
+    const float sc = 1.0f - static_cast<float>(std::abs(i)) / 10.0f;
+    gl.scale(sc, sc);
+    if (list) {
+      draw_jacket(gl, select_place_ + i);
+    } else {
+      draw_mode_card(gl, i);
+    }
+    gl.pop();
+  };
+  gl.push();
+  gl.color(1, 1, 1, 1);
+  gl.push();
+  static constexpr int kRight[5][2] = {{0, 0}, {440, 100}, {500, 160}, {540, 200}, {560, 240}};
+  for (int i = 4; i > 0; --i) card(i, kRight[i][0] - (kRight[i][1] - t * kRight[i][1] / 30), 1.0f - static_cast<float>(i) * 0.25f);
+  gl.pop();
+  gl.push();
+  static constexpr int kLeft[5][2] = {{240, 80}, {220, 100}, {180, 140}, {120, 200}, {0, 320}};
+  for (int i = -4; i <= 0; ++i) {
+    const int* k = kLeft[i + 4];
+    card(i, k[0] - t * k[0] / 30 + k[1], rise - static_cast<float>(-i) * 0.25f);
+  }
+  gl.pop();
+  gl.pop();
+}
+
 void Machine::mode_in(Gl2D& gl) {
   // 87 frames of entry: 099A's layer 32, 099's layers (t % 438 + 360) but 32-34
-  // and 45 (38 only unmarked), the countdown at 20, the cards spreading out and, from
-  // frame 20, the players.
+  // and 45 (38 only unmarked), the countdown from frame 14, the cards spreading out and,
+  // from frame 20, the players.
   if ((pressed_ & input::kTest) != 0) {
     state_ = 22;
     return;
@@ -460,16 +504,20 @@ void Machine::mode_in(Gl2D& gl) {
     if ((layer >= 32 && layer <= 34) || layer == 45 || (layer == 38 && select_marked_)) continue;
     draw_layer(gl, screen_, select_t_ % 438 + 360, layer);
   }
-  gl.color(1, 1, 0, 1);
-  gl.set_additive(true);
-  draw_countdown(gl, 20);
-  gl.set_additive(false);
-  draw_carousel(gl, false, 0, 1.0f, select_t_);
+  if (select_t_ >= 14) {
+    // Added to the screen, in the color the layers left.
+    gl.set_additive(true);
+    draw_countdown(gl, 20);
+    gl.set_additive(false);
+  }
+  draw_mode_entry(gl, select_t_, false);
+  gl.push();
   if (select_t_ >= 20) draw_select_players(gl, false);
+  gl.pop();
   draw_mods(gl);
   draw_hud(gl);
   if (++select_t_ >= 87) {
-    select_t_ = 0;
+    select_dir_ = 0;
     select_move_ = 0;
     since_reset_ = 0;
     state_ = 13;
@@ -477,55 +525,35 @@ void Machine::mode_in(Gl2D& gl) {
 }
 
 void Machine::mode_play(Gl2D& gl) {
+  // The mode carousel, 20 seconds. It draws first, then reads the pads (from the 4th
+  // unit of select_move_, which grows by 2 a frame).
   if ((pressed_ & input::kTest) != 0) {
     state_ = 22;
     return;
   }
   int left = countdown(since_reset_, 20);
-  const int n = card_count();
-  const auto step = [&](int dir, bool repeat) {
-    select_marked_ = false;
-    select_dir_ = dir;
-    select_place_ = dir == 1 ? (select_place_ + n - 1) % n : (select_place_ + 1) % n;
-    select_move_ = 0;
-    if (repeat) {
-      host_.play_sound(kSoundRepeat, kChannelRepeat, false);
-    } else {
-      host_.play_sound(kSoundMove, kChannelMove, false);
-    }
-  };
-  for (int p = 0; p < 2; ++p) {
-    if ((players_ & (1u << p)) == 0) continue;
-    const int sh = p * input::kPlayer2Shift;
-    if ((pressed_ & (input::kCenter << sh)) != 0) {
-      if (select_marked_) left = 0;
-      select_marked_ = true;
-      select_dir_ = 0;
-      host_.play_sound(kSoundMove, kChannelMove, false);
-    }
-    if ((pressed_ & (input::kDownLeft << sh)) != 0) step(1, false);
-    if ((pressed_ & (input::kDownRight << sh)) != 0) step(2, false);
-    if (select_move_ > 22) {
-      if ((held_ & (input::kDownLeft << sh)) != 0) step(1, true);
-      if ((held_ & (input::kDownRight << sh)) != 0) step(2, true);
-    }
-  }
-  select_join();
-  select_codes();
-  // The mode follows the card in the middle.
   mode_ = place_mode(select_place_);
-  int d = 0;
-  if (select_move_ < 20) d = select_dir_ == 1 ? select_move_ : select_dir_ == 2 ? -select_move_ : 0;
   draw_layer(gl, mode_bga_, select_t_ % 230, mode_layer(mode_));
   draw_mode_frame(gl);
   // glColor4f(1, 1, 0, 1), added to the screen.
   gl.color(1, 1, 0, 1);
   gl.set_additive(true);
-  draw_countdown(gl, left < 0 ? 0 : left);
+  draw_countdown(gl, left);
   gl.set_additive(false);
-  draw_carousel(gl, false, d, 1.0f);
+  if (select_dir_ == 1 && select_move_ < 20) {
+    draw_carousel(gl, false, select_move_, 1.0f);
+  } else if (select_dir_ == 2 && select_move_ < 20) {
+    draw_carousel(gl, false, -select_move_, 1.0f);
+  } else {
+    gl.push();
+    draw_carousel(gl, false, 0, 1.0f);
+    gl.pop();
+  }
   if (select_marked_) {
+    gl.push();
+    gl.scale(1.1f, 1.1f);
     draw_echo(gl, false);
+    gl.pop();
     draw_layer(gl, screen_, select_t_ % 30 + 300, 40);
     draw_layer(gl, screen_, select_t_ % 30 + 300, 39);
   }
@@ -533,18 +561,63 @@ void Machine::mode_play(Gl2D& gl) {
   draw_select_frame(gl);
   draw_mods(gl);
   draw_hud(gl);
+  if (select_move_ > 3) {
+    const int n = card_count();
+    const auto left_step = [&](bool repeat) {
+      select_dir_ = 1;
+      select_place_ = select_place_ == 0 ? n - 1 : select_place_ - 1;
+      select_move_ = 0;
+      if (repeat) host_.play_sound(kSoundRepeat, kChannelRepeat, false); else host_.play_sound(kSoundMove, kChannelMove, false);
+    };
+    const auto right_step = [&](bool repeat) {
+      select_dir_ = 2;
+      if (++select_place_ >= n) select_place_ = 0;
+      select_move_ = 0;
+      if (repeat) host_.play_sound(kSoundRepeat, kChannelRepeat, false); else host_.play_sound(kSoundMove, kChannelMove, false);
+    };
+    for (int p = 0; p < 2; ++p) {
+      if ((players_ & (1u << p)) == 0) continue;
+      const int sh = p * input::kPlayer2Shift;
+      if ((pressed_ & (input::kCenter << sh)) != 0) {
+        // P2's CENTER also restarts the move; P1's sounds twice on the first mark (sic).
+        if (p == 1) select_move_ = 0;
+        if (select_marked_) {
+          left = 0;
+        } else {
+          host_.play_sound(kSoundMove, kChannelMove, false);
+        }
+        select_marked_ = true;
+        select_dir_ = 0;
+        if (p == 0) host_.play_sound(kSoundMove, kChannelMove, false);
+      }
+      if ((pressed_ & (input::kDownLeft << sh)) != 0) {
+        select_marked_ = false;
+        left_step(false);
+      }
+      if ((pressed_ & (input::kDownRight << sh)) != 0) {
+        select_marked_ = false;
+        right_step(false);
+      }
+      if (select_move_ > 22) {
+        if ((held_ & (input::kDownLeft << sh)) != 0) left_step(true);
+        if ((held_ & (input::kDownRight << sh)) != 0) right_step(true);
+      }
+    }
+  }
   ++select_t_;
   select_move_ += 2;
+  select_join();
+  select_codes();
   if (left < 1) {
-    // The mode's bit joins the players' word, its picture is
-    // loaded and 4/3 sounds.
+    // The mode's bit joins the players' word, its picture is loaded and 4/3 sounds.
+    host_.stop_track();
     mode_ = place_mode(select_place_);
     static constexpr std::uint32_t kModeBits[7] = {play::kNormal, play::kHard,   play::kCrazy,   play::kHalfDouble,
                                                    play::kDouble, play::kBattle, play::kDivision};
     players_ |= kModeBits[mode_];
+    load_bga(picture_, kModePictures[mode_]);
     host_.play_sound(kSoundGo, kChannelGo, false);
     frame_count_ = 0;
-    load_bga(picture_, kModePictures[mode_]);
     state_ = 14;
   }
 }
@@ -596,7 +669,7 @@ void Machine::build_list() {
   }
 }
 
-void Machine::list_load() {
+void Machine::list_load(Gl2D& gl) {
   select_marked_ = false;
   select_place_ = 0;
   select_dir_ = 0;
@@ -626,28 +699,65 @@ void Machine::list_load() {
   }
   build_list();
   state_ = 16;
+  list_in(gl);
+}
+
+void Machine::draw_list_frame(Gl2D& gl) {
+  // 099's layers 29 to 44 at frame 0, then the mode's sign: 47-49 (NORMAL, HARD,
+  // CRAZY) coming in over 12 frames from 510, else 45 at frame 400.
+  for (int layer = 29; layer <= 44; ++layer) draw_layer(gl, screen_, 0, layer);
+  if (mode_ <= kCrazy) {
+    draw_layer(gl, screen_, select_t_ < 12 ? select_t_ + 510 : 522, 47 + mode_);
+  } else {
+    draw_layer(gl, screen_, 400, 45);
+  }
 }
 
 void Machine::list_in(Gl2D& gl) {
+  // The picture goes on: the mode's from frame 55 in the first stage, the stage's
+  // (TRY NEXT STAGE) from frame 120 in the next three. From the fifth stage (EVENT) the list
+  // comes in as the modes do: its background, 099's layers, the countdown from frame 14, the
+  // jackets spreading out, the players and the level from frame 25. 20, 30 or 87 frames.
   if ((pressed_ & input::kTest) != 0) {
     state_ = 22;
     return;
   }
-  // The picture goes on: the mode's from frame 55 in the first stage, the stage's
-  // (TRY NEXT STAGE) from frame 120 in the next three; after them, the list's background.
   if (stage_ == 0) {
     draw_bga(gl, picture_, select_t_ + 55);
   } else if (stage_ <= 3) {
     draw_bga(gl, picture_, select_t_ + 120);
   } else {
     draw_layer(gl, list_bga_, select_t_ % 230 + 13, mode_layer(mode_));
+    for (int layer = 0; layer < 46; ++layer) {
+      if (layer == 45) {
+        if (mode_ <= kCrazy) {
+          draw_layer(gl, screen_, select_t_ < 30 ? select_t_ + 490 : 522, 47 + mode_);
+        } else {
+          draw_layer(gl, screen_, 400, layer);
+        }
+      } else {
+        draw_layer(gl, screen_, select_t_ % 438 + 360, layer);
+      }
+    }
+    if (select_t_ >= 14) {
+      gl.set_additive(true);
+      draw_countdown(gl, 60);
+      gl.set_additive(false);
+    }
+    draw_mode_entry(gl, select_t_, true);
+    gl.color(1, 1, 1, 1);
+    if (select_t_ >= 25) {
+      draw_select_players(gl, true);
+      draw_level(gl);
+    }
+    draw_mods(gl);
+    draw_hud(gl);
   }
   ++select_t_;
   const int length = stage_ == 0 ? 20 : stage_ <= 3 ? 30 : 87;
   if (select_t_ >= length) {
     select_move_ = 0;
     select_dir_ = 0;
-    select_t_ = 0;
     since_reset_ = 0;
     state_ = 17;
   }
@@ -655,40 +765,37 @@ void Machine::list_in(Gl2D& gl) {
 }
 
 void Machine::list_play(Gl2D& gl) {
+  // 60 seconds. It draws first, then reads the pads (from the 4th
+  // unit of select_move_, which grows by 2 a frame); a step stops the preview.
   int left = countdown(since_reset_, 60);
   if ((pressed_ & input::kTest) != 0) {
     state_ = 22;
     return;
   }
-  // The list's background (099xx, by mode), the list's frame, the countdown, the
-  // carousel, the players, the pads' frame, the HUD and the level; the echo when marked.
   draw_layer(gl, list_bga_, select_t_ % 230 + 13, mode_layer(mode_));
-  for (int layer = 29; layer <= 44; ++layer) draw_layer(gl, screen_, 0, layer);
-  if (mode_ <= kCrazy) {
-    draw_layer(gl, screen_, select_t_ < 12 ? select_t_ + 510 : 522, 47 + mode_);
-  } else {
-    draw_layer(gl, screen_, 400, 45);
-  }
+  draw_list_frame(gl);
   // glColor4f(1, 1, 0, 1), added to the screen.
   gl.color(1, 1, 0, 1);
   gl.set_additive(true);
-  draw_countdown(gl, left < 0 ? 0 : left);
+  draw_countdown(gl, left);
   gl.set_additive(false);
-  int d = 0;
   if (select_dir_ == 1 && select_move_ < 20) {
-    d = select_move_;
+    draw_carousel(gl, true, select_move_, 1.0f);
   } else if (select_dir_ == 2 && select_move_ < 20) {
-    d = -select_move_;
-  } else if (select_move_ > 60 && !preview_on_) {
-    preview_on_ = true;
-    host_.stop_track();
-    host_.play_preview(list_song(select_place_));
+    draw_carousel(gl, true, -select_move_, 1.0f);
+  } else {
+    if (select_move_ > 60 && !preview_on_) {
+      preview_on_ = true;
+      host_.stop_track();
+      host_.play_preview(list_song(select_place_));
+    }
+    draw_carousel(gl, true, 0, 1.0f);
   }
-  draw_carousel(gl, true, d, 1.0f);
   draw_select_players(gl, true);
   draw_select_frame(gl);
   draw_mods(gl);
   draw_hud(gl);
+  gl.color(1, 1, 1, 1);
   draw_level(gl);
   if (select_marked_) {
     if (select_move_ > 10 && !preview_on_) {
@@ -696,29 +803,36 @@ void Machine::list_play(Gl2D& gl) {
       host_.stop_track();
       host_.play_preview(list_song(select_place_));
     }
+    gl.push();
+    gl.scale(1.1f, 1.1f);
     draw_echo(gl, true);
+    gl.pop();
     draw_layer(gl, screen_, select_t_ % 30 + 300, 40);
     draw_layer(gl, screen_, select_t_ % 30 + 300, 39);
   }
-  const int n = static_cast<int>(list_songs_.size());
-  if (select_move_ > 3 && n > 0) {
-    const auto step = [&](int dir, bool repeat) {
+  if (select_move_ > 3) {
+    const int n = static_cast<int>(list_songs_.size());
+    const auto left_step = [&](bool repeat) {
       preview_on_ = false;
       host_.stop_track();
-      select_marked_ = false;
-      select_dir_ = dir;
-      select_place_ = dir == 1 ? (select_place_ == 0 ? n : select_place_) - 1 : (select_place_ + 1) % n;
+      select_dir_ = 1;
+      select_place_ = (select_place_ == 0 ? n : select_place_) - 1;
       select_move_ = 0;
-      if (repeat) {
-        host_.play_sound(kSoundRepeat, kChannelRepeat, false);
-      } else {
-        host_.play_sound(kSoundMove, kChannelMove, false);
-      }
+      if (repeat) host_.play_sound(kSoundRepeat, kChannelRepeat, false); else host_.play_sound(kSoundMove, kChannelMove, false);
+    };
+    const auto right_step = [&](bool repeat) {
+      preview_on_ = false;
+      host_.stop_track();
+      select_dir_ = 2;
+      if (++select_place_ >= n) select_place_ = 0;
+      select_move_ = 0;
+      if (repeat) host_.play_sound(kSoundRepeat, kChannelRepeat, false); else host_.play_sound(kSoundMove, kChannelMove, false);
     };
     for (int p = 0; p < 2; ++p) {
       if ((players_ & (1u << p)) == 0) continue;
       const int sh = p * input::kPlayer2Shift;
       if ((pressed_ & (input::kCenter << sh)) != 0) {
+        // P2's CENTER also restarts the move; P1's sounds twice on the first mark (sic).
         if (p == 1) select_move_ = 0;
         if (select_marked_) {
           left = 0;
@@ -727,26 +841,31 @@ void Machine::list_play(Gl2D& gl) {
         }
         select_marked_ = true;
         select_dir_ = 0;
-        // P1's center sounds a second time (the binary calls it twice).
         if (p == 0) host_.play_sound(kSoundMove, kChannelMove, false);
       }
-      if ((pressed_ & (input::kDownLeft << sh)) != 0) step(1, false);
-      if ((pressed_ & (input::kDownRight << sh)) != 0) step(2, false);
+      if ((pressed_ & (input::kDownLeft << sh)) != 0) {
+        select_marked_ = false;
+        left_step(false);
+      }
+      if ((pressed_ & (input::kDownRight << sh)) != 0) {
+        select_marked_ = false;
+        right_step(false);
+      }
       if (select_move_ > 18) {
-        if ((held_ & (input::kDownLeft << sh)) != 0) step(1, true);
-        if ((held_ & (input::kDownRight << sh)) != 0) step(2, true);
+        if ((held_ & (input::kDownLeft << sh)) != 0) left_step(true);
+        if ((held_ & (input::kDownRight << sh)) != 0) right_step(true);
       }
     }
   }
   select_join();
   select_codes();
   if (left < 1) {
+    since_reset_ = 0;
     select_t_ = 0;
     select_move_ = 0;
     host_.stop_track();
     host_.play_sound(kSoundGo, kChannelGo, false);
     state_ = 18;
-    return;
   }
   ++select_t_;
   select_move_ += 2;
@@ -795,7 +914,8 @@ namespace piu {
 void Machine::draw_level(Gl2D& gl) {
   // At (328, 154) scaled 0.7, the game draws the marked song's level with font.tga's
   // big digits (32x31 cells of 8 a row from v = 0.3047), two digits 22 pixels apart.
-  // Level 99 (DIVISION) is a picture of its own: two cells at u 0.8633-0.9414, v 0.1836-0.2539.
+  // Level 99 (DIVISION) is a picture of its own: two cells at u 0.8633-0.9414, v 0.1836-0.2539, 41
+  // pixels high (y - 5 to y + 36).
   if (!ui_.font.valid() || list_songs_.empty()) return;
   const int level = list_level(select_place_);
   gl.push();
@@ -805,8 +925,8 @@ void Machine::draw_level(Gl2D& gl) {
   if (level == 99) {
     for (const int x : {5, -13}) {
       const auto fx = static_cast<float>(x);
-      gl.tile(ui_.font.id, ui_.font.width, ui_.font.height, {fx, 31, 0.86328125f, 0.18359375f}, {fx, -5, 0.86328125f, 0.25390625f},
-              {fx + 32, -5, 0.94140625f, 0.25390625f}, {fx + 32, 31, 0.94140625f, 0.18359375f});
+      gl.tile(ui_.font.id, ui_.font.width, ui_.font.height, {fx, 36, 0.86328125f, 0.18359375f}, {fx, -5, 0.86328125f, 0.25390625f},
+              {fx + 32, -5, 0.94140625f, 0.25390625f}, {fx + 32, 36, 0.94140625f, 0.18359375f});
     }
   } else {
     int value = level, x = 0;

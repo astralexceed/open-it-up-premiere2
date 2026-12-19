@@ -48,7 +48,7 @@ class BgaPlayer {
   std::optional<Color> draw(DrawList& out, float t, float brightness, float alpha = 1.0f,
                             const Matrix& outer = kIdentity) const;
   // One layer alone, moved by an offset.
-  void draw_layer(DrawList& out, int slot, float t, float brightness, float dx = 0.0f, float dy = 0.0f,
+  std::optional<Color> draw_layer(DrawList& out, int slot, float t, float brightness, float dx = 0.0f, float dy = 0.0f,
                   float alpha = 1.0f, const Matrix& outer = kIdentity) const;
 
  private:
